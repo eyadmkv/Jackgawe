@@ -1,0 +1,135 @@
+From dcb82ce960cd4d5c77403fde14bcc46ad862ed58 Mon Sep 17 00:00:00 2001
+From: Eyad Mohammed <108591924+eyadmkv@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 17:48:31 +0000
+Subject: [PATCH] Remove obsolete JEIRenderHelperMixin
+
+JEI 32.5 changed RenderHelper.renderTooltip to take a
+ClientTooltipPositioner and return a boolean, which broke the
+@Inject descriptor and made the mixin fail to apply at startup.
+
+The mixin is no longer needed: JEI's TooltipLayout now feeds every
+FormattedText tooltip line through ClientTooltipComponent.create(
+FormattedCharSequence), which ClientTooltipComponentMixin already
+intercepts to render our FoodOverlay. Verified in-game (JEI
+32.5.0.18, Minecraft 26.4.1) that food values still show in JEI's
+item list and recipe screens.
+
+Since nothing references JEI at compile time anymore, the JEI
+compileOnly dependency and the jei_version property are removed too.
+
+Fixes #495
+---
+ build.gradle                                  |  1 -
+ gradle.properties                             |  1 -
+ .../appleskin/mixin/JEIRenderHelperMixin.java | 41 -------------------
+ resources/appleskin.jei.mixins.json           |  8 ----
+ resources/fabric.mod.json                     |  6 +--
+ 5 files changed, 1 insertion(+), 56 deletions(-)
+ delete mode 100644 java/squeek/appleskin/mixin/JEIRenderHelperMixin.java
+ delete mode 100644 resources/appleskin.jei.mixins.json
+
+diff --git a/build.gradle b/build.gradle
+index 08551f9..3c17edb 100644
+--- a/build.gradle
++++ b/build.gradle
+@@ -38,7 +38,6 @@ dependencies {
+     implementation (shadow "blue.endless:jankson:1.2.3")
+ 
+     //compileOnly "me.shedaniel:RoughlyEnoughItems-fabric:${project.rei_version}"
+-	compileOnly "mezz.jei:jei-26.4-fabric:${project.jei_version}"
+ }
+ 
+ processResources {
+diff --git a/gradle.properties b/gradle.properties
+index 2f6427a..7da232d 100644
+--- a/gradle.properties
++++ b/gradle.properties
+@@ -15,7 +15,6 @@ fabric_api_version=0.169.3+26.4
+ cloth_version=26.4.173
+ modmenu_version=22.0.0-rc.1
+ rei_version=26.3.825
+-jei_version=32.4.0.8
+ 
+ # Mod Properties
+ maven_group = squeek.appleskin
+diff --git a/java/squeek/appleskin/mixin/JEIRenderHelperMixin.java b/java/squeek/appleskin/mixin/JEIRenderHelperMixin.java
+deleted file mode 100644
+index 929ec4a..0000000
+--- a/java/squeek/appleskin/mixin/JEIRenderHelperMixin.java
++++ /dev/null
+@@ -1,41 +0,0 @@
+-package squeek.appleskin.mixin;
+-
+-import com.mojang.datafixers.util.Either;
+-import net.minecraft.client.gui.Font;
+-import net.minecraft.client.gui.GuiGraphicsExtractor;
+-import net.minecraft.network.chat.Component;
+-import net.minecraft.network.chat.FormattedText;
+-import net.minecraft.world.inventory.tooltip.TooltipComponent;
+-import net.minecraft.world.item.ItemStack;
+-import org.spongepowered.asm.mixin.Mixin;
+-import org.spongepowered.asm.mixin.injection.At;
+-import org.spongepowered.asm.mixin.injection.Inject;
+-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+-import squeek.appleskin.client.TooltipOverlayHandler;
+-
+-import java.util.List;
+-
+-@Mixin(mezz.jei.fabric.platform.RenderHelper.class)
+-public class JEIRenderHelperMixin
+-{
+-	// Similar janky solution as the one detailed in REITooltipPlugin, but
+-	// even jankier due to the use of a mixin. Right before JEI does its
+-	// tooltip list -> TooltipComponent mapping, we swoop in and swap out
+-	// our OrderedText-smuggling-a-TooltipData for the TooltipData it is
+-	// smuggling. This avoids JEI converting it into an empty string, and
+-	// gets our TooltipData into the list in the same spot as our OrderedText.
+-
+-	@Inject(at = @At("HEAD"), method = "renderTooltip", require = 0)
+-	private void renderFoodPre(GuiGraphicsExtractor guiGraphics, List<Either<FormattedText, TooltipComponent>> elements, int x, int y, Font font, ItemStack stack, CallbackInfo info)
+-	{
+-		for (int i = 0; i < elements.size(); i++)
+-		{
+-			var element = elements.get(i);
+-			var maybeLeft = element.left();
+-			if (maybeLeft.isEmpty()) continue;
+-			var left = maybeLeft.get();
+-			if (left instanceof Component component && component.getContents() instanceof TooltipOverlayHandler.FoodOverlayTextComponent marker)
+-				elements.set(i, Either.right(marker.foodOverlay()));
+-		}
+-	}
+-}
+diff --git a/resources/appleskin.jei.mixins.json b/resources/appleskin.jei.mixins.json
+deleted file mode 100644
+index 4e42988..0000000
+--- a/resources/appleskin.jei.mixins.json
++++ /dev/null
+@@ -1,8 +0,0 @@
+-{
+-  "required": false,
+-  "package": "squeek.appleskin.mixin",
+-  "compatibilityLevel": "JAVA_25",
+-  "client": [
+-    "JEIRenderHelperMixin"
+-  ]
+-}
+diff --git a/resources/fabric.mod.json b/resources/fabric.mod.json
+index e1f73ce..f31055e 100644
+--- a/resources/fabric.mod.json
++++ b/resources/fabric.mod.json
+@@ -30,11 +30,7 @@
+     ]
+   },
+   "mixins": [
+-    "appleskin.mixins.json",
+-    {
+-      "config": "appleskin.jei.mixins.json",
+-      "environment": "client"
+-    }
++    "appleskin.mixins.json"
+   ],
+ 
+   "depends": {
+-- 
+2.39.5
+
